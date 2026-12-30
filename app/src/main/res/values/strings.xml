@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Quant Ratings</string>
+    <string name="refresh">Refresh</string>
+    <string name="us">US</string>
+    <string name="india">India</string>
+    <string name="stocks">Stocks</string>
+    <string name="watchlist">Watchlist</string>
+    <string name="etfs">ETFs</string>
+    <string name="signals">Signals</string>
+    <string name="search">Search ticker, name or sector</string>
+    <string name="back">Back</string>
+</resources>

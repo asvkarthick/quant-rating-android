@@ -1,0 +1,63 @@
+package com.asvkarthick.quantratings
+
+import java.util.Locale
+import kotlin.math.abs
+
+/** Turns raw values into text. No Android classes, so it is easy to test. */
+object Format {
+    const val NONE = "–"
+
+    fun price(v: Double, currency: String): String {
+        if (!v.isFinite()) return NONE
+        val sign = when (currency) { "USD" -> "$"; "INR" -> "₹"; else -> "$currency " }
+        return sign + String.format(Locale.US, "%,.2f", v)
+    }
+    fun score(v: Double) = if (v.isFinite()) String.format(Locale.US, "%.2f", v) else NONE
+    fun percent(v: Double) = if (v.isFinite()) String.format(Locale.US, "%.1f%%", v * 100) else NONE
+    fun signed(v: Double) = if (v.isFinite()) String.format(Locale.US, "%+.1f%%", v * 100) else NONE
+    fun big(v: Double, currency: String): String {
+        if (!v.isFinite()) return NONE
+        val (d, s) = when { abs(v) >= 1e12 -> 1e12 to "T"; abs(v) >= 1e9 -> 1e9 to "B"; else -> 1e6 to "M" }
+        return price(v / d, currency) + s
+    }
+    fun multiple(v: Double) = when {
+        v.isNaN() -> NONE
+        v <= 0 || v.isInfinite() -> "negative"
+        else -> String.format(Locale.US, "%.1fx", v)
+    }
+
+    enum class Kind { MULTIPLE, RATIO, PERCENT, SIGNED, NUMBER }
+    class Metric(val label: String, val kind: Kind)
+
+    fun metric(column: String, v: Double): String = when (metrics[column]?.kind) {
+        Kind.MULTIPLE -> multiple(v)
+        Kind.RATIO -> if (v.isFinite()) String.format(Locale.US, "%.1fx", v) else NONE
+        Kind.PERCENT -> percent(v)
+        Kind.SIGNED -> signed(v)
+        else -> score(v)
+    }
+
+    val metrics = mapOf(
+        "pe_fwd" to Metric("P/E, next year", Kind.MULTIPLE), "pe_ttm" to Metric("P/E, last 12 months", Kind.MULTIPLE),
+        "peg" to Metric("PEG", Kind.MULTIPLE), "ev_ebitda" to Metric("EV / EBITDA", Kind.MULTIPLE),
+        "ev_sales" to Metric("EV / sales", Kind.RATIO), "ps_ttm" to Metric("Price / sales", Kind.RATIO),
+        "pb" to Metric("Price / book", Kind.RATIO), "p_fcf" to Metric("Price / free cash flow", Kind.MULTIPLE),
+        "rev_growth_yoy" to Metric("Revenue, year on year", Kind.SIGNED), "eps_growth_yoy" to Metric("EPS, year on year", Kind.SIGNED),
+        "rev_growth_fwd" to Metric("Revenue, next year", Kind.SIGNED), "eps_growth_fwd" to Metric("EPS, next year", Kind.SIGNED),
+        "rev_cagr_3y" to Metric("Revenue per year, 3 years", Kind.SIGNED), "ebitda_growth_yoy" to Metric("EBITDA, year on year", Kind.SIGNED),
+        "gross_margin" to Metric("Gross margin", Kind.PERCENT), "ebitda_margin" to Metric("EBITDA margin", Kind.PERCENT),
+        "op_margin" to Metric("Operating margin", Kind.PERCENT), "net_margin" to Metric("Net margin", Kind.PERCENT),
+        "roe" to Metric("Return on equity", Kind.PERCENT), "roa" to Metric("Return on assets", Kind.PERCENT),
+        "fcf_margin" to Metric("Free cash flow margin", Kind.PERCENT),
+        "ret_1m" to Metric("1 month vs index", Kind.SIGNED), "ret_3m" to Metric("3 months vs index", Kind.SIGNED),
+        "ret_6m" to Metric("6 months vs index", Kind.SIGNED), "ret_9m" to Metric("9 months vs index", Kind.SIGNED),
+        "ret_12m" to Metric("12 months vs index", Kind.SIGNED), "ret_12m_ex1m" to Metric("12 months, skipping last", Kind.SIGNED),
+        "px_vs_sma50" to Metric("Price vs 50-day average", Kind.SIGNED), "px_vs_sma200" to Metric("Price vs 200-day average", Kind.SIGNED),
+        "eps_up_down_30d" to Metric("Net upgrades per analyst, 30 days", Kind.NUMBER), "eps_chg_fy1_90d" to Metric("This year's EPS, 90 days", Kind.SIGNED),
+        "eps_chg_fy2_90d" to Metric("Next year's EPS, 90 days", Kind.SIGNED), "eps_chg_q1_30d" to Metric("This quarter's EPS, 30 days", Kind.SIGNED),
+        "rev_chg_fy1" to Metric("Revenue growth, next vs this year", Kind.SIGNED),
+        "expense_ratio" to Metric("Expense ratio", Kind.PERCENT), "div_yield" to Metric("Dividend yield", Kind.PERCENT),
+        "beta_3y" to Metric("Beta, 3 years", Kind.NUMBER), "holdings_score" to Metric("Average score of holdings", Kind.NUMBER),
+        "vol_1y" to Metric("Volatility, 1 year", Kind.PERCENT), "max_dd_1y" to Metric("Largest fall, 1 year", Kind.PERCENT),
+        "beta_1y" to Metric("Beta, 1 year", Kind.NUMBER))
+}
