@@ -21,6 +21,7 @@ class DetailActivity : Activity() {
     private lateinit var ticker: String
     private lateinit var market: String
     private var shown: MarketData? = null
+    private lateinit var chart: ChartCard
     private val onChange: () -> Unit = { render() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -31,12 +32,22 @@ class DetailActivity : Activity() {
         root = window.decorView.byId(R.id.root)
         root.padForSystemBars()
         content = root.byId(R.id.content)
+        chart = ChartCard(this, savedInstanceState?.getString("range"))
         root.byId<View>(R.id.back).setOnClickListener { finish() }
         root.byId<View>(R.id.star).setOnClickListener { app.toggleWatch(ticker) }
     }
 
-    override fun onStart() { super.onStart(); app.listen(onChange); app.refresh(force = false) }
+    override fun onStart() { super.onStart(); app.listen(onChange); app.refresh(force = false); loadChart() }
     override fun onStop() { app.unlisten(onChange); super.onStop() }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString("range", chart.range?.name)
+    }
+
+    private fun loadChart() = app.loadChart(market, ticker) { newChart, message, finished ->
+        if (!isDestroyed) chart.show(newChart, message, finished)
+    }
 
     private fun render() {
         root.byId<Button>(R.id.star).text = if (ticker in app.watchlist()) "★ In watchlist" else "☆ Add to watchlist"
@@ -54,6 +65,8 @@ class DetailActivity : Activity() {
         val industry = d.text(RATINGS, ticker, "industry")
         content.addView(text(listOf(item.group, industry).filter { it.isNotEmpty() }.joinToString(" · "), 13f, R.color.muted))
 
+        content.addView(chart.view, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12) })
+
         val top = card()
         val line = LinearLayout(this).apply { setGravity(Gravity.CENTER_VERTICAL) }
         line.addView(text(Format.score(item.score), 34f, R.color.ink, bold = true))
@@ -67,7 +80,7 @@ class DetailActivity : Activity() {
         top.addView(text("Score from 1 to 5", 12f, R.color.muted))
         if (d.text(RATINGS, ticker, "capped") == "True")
             top.addView(text("Held at Hold because of: ${d.text(RATINGS, ticker, "cap_reason")}", 13f, R.color.bad))
-        pair(top, "Price", Format.price(item.price, item.currency))
+        pair(top, "Price when rated", Format.price(item.price, item.currency))
         pair(top, if (item.etf) "Fund size" else "Market value", Format.big(item.size, item.currency))
         val next = d.text(RATINGS, ticker, "next_earnings")
         if (next.isNotEmpty())
@@ -100,9 +113,11 @@ class DetailActivity : Activity() {
             for (m in listOf("vol_1y", "max_dd_1y", "beta_1y"))
                 pair(c, Format.metrics.getValue(m).label, Format.metric(m, d.number(RATINGS, ticker, m)))
         }
-        content.addView(text("Ratings as of ${Dates.day(d.meta.asOf)}. Prices are from the last nightly run. " +
-            "Educational model, not investment advice.", 12f, R.color.muted).apply { setPadding(0, dp(16), 0, 0) })
+        content.addView(text("Ratings as of ${Dates.day(d.meta.asOf)}. The chart can be newer. " +
+            "Educational model, not investment advice. App version $version.", 12f, R.color.muted).apply { setPadding(0, dp(16), 0, 0) })
     }
+
+    private val version: String get() = packageManager.getPackageInfo(packageName, 0).versionName ?: ""
 
     // ---- small view helpers ----
     private fun dp(v: Int) = (v * resources.displayMetrics.density).roundToInt()

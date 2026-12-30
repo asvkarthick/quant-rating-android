@@ -6,6 +6,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import org.json.JSONException
 import java.io.File
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
@@ -31,10 +32,13 @@ class QuantApp : Application() {
     private val listeners = LinkedHashSet<() -> Unit>()
     private var lastCheck = 0L
     private lateinit var store: RatingsStore
+    private val chartWorker = Executors.newSingleThreadExecutor()    // a chart never waits for a ratings update
+    private lateinit var charts: ChartStore
 
     override fun onCreate() {
         super.onCreate()
         store = RatingsStore(File(filesDir, "ratings").apply { mkdirs() }, Config.BASE_URL)
+        charts = ChartStore(File(cacheDir, "charts"), Config.CHARTS_URL)
         market = prefs().getString("market", "us") ?: "us"
         worker.execute {                                     // show the saved ratings first
             val saved = Config.MARKETS.mapNotNull(::loadSafely)
@@ -71,6 +75,30 @@ class QuantApp : Application() {
                 busy = false
                 changed()
             }
+        }
+    }
+
+    /**
+     * Loads a stock's price chart: the saved copy at once, then a newer one if the website has it.
+     * done(chart, message, finished) runs on the main thread; a null chart means "nothing new".
+     */
+    fun loadChart(market: String, ticker: String, done: (PriceChart?, String?, Boolean) -> Unit) {
+        chartWorker.execute {
+            val saved = charts.saved(market, ticker)
+            if (saved != null) main.post { done(saved, null, false) }
+            var fresh: PriceChart? = null
+            val message = try {
+                fresh = charts.update(market, ticker)
+                null
+            } catch (e: Exception) {
+                Log.w("QuantRatings", "chart $market/$ticker failed", e)
+                when {
+                    e is HttpError && e.code == 404 -> "The website has no price chart for $ticker yet."
+                    e is JSONException -> "The price chart file could not be read."
+                    else -> explain(e)
+                } + if (saved != null) " Showing the saved chart." else ""
+            }
+            main.post { done(fresh, message, true) }
         }
     }
 

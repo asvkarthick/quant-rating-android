@@ -12,4 +12,7 @@
     <color name="good">#5FCF9F</color>
     <color name="mid">#E8BD57</color>
     <color name="bad">#FF9A90</color>
+    <color name="up">#3FC28E</color>
+    <color name="down">#FF7F73</color>
+    <color name="tag_ink">#10161C</color>
 </resources>

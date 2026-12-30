@@ -1,10 +1,11 @@
-# Quant Ratings for Android, v1.0.0
+# Quant Ratings for Android, v1.1.0
 
 Shows the nightly ratings from
 [quant-rating-engine](https://github.com/asvkarthick/quant-rating-engine) on an Android phone
-(Android 8.0 or newer). It checks GitHub each time the app is opened and works offline afterwards.
+(Android 8.0 or newer). It checks GitHub each time the app is opened, shows a price
+chart for each stock, and works offline afterwards. See `CHANGELOG.md` for versions.
 
-**Full steps, test checklist and troubleshooting: open `BUILD_AND_RUN_GUIDE.html` in a browser.**
+**Full steps, test checklist and troubleshooting: open `PRICE_CHART_GUIDE_v1.1.0.html` in a browser.**
 
 ## Quick start (Pixel 8)
 
@@ -16,10 +17,10 @@ Shows the nightly ratings from
 
 Command line, with `ANDROID_HOME` and `JAVA_HOME` set:
 
-    ./gradlew testDebugUnitTest     # 11 tests, no phone needed
+    ./gradlew testDebugUnitTest     # 14 tests, no phone needed
     ./gradlew installDebug          # Windows: .\gradlew.bat installDebug
 
-To try the app without building: `adb install prebuilt/quant-ratings-prebuilt-v1.0.0.apk`
+To try the app without building: `adb install -r prebuilt/quant-ratings-prebuilt-v1.1.0.apk`
 
 The repo address is in `app/src/main/java/com/asvkarthick/quantratings/Config.kt`.
 
