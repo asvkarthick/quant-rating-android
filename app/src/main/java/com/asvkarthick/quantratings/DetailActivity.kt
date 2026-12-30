@@ -1,27 +1,30 @@
 package com.asvkarthick.quantratings
 
 import android.app.Activity
-import android.content.res.ColorStateList
-import android.graphics.Typeface
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.ProgressBar
-import android.widget.TextView
+import android.widget.ScrollView
 import kotlin.math.roundToInt
 
-/** One stock or ETF: rating, factor grades, and the numbers behind them. */
+/** One stock or ETF, in the website's order: price, rating, grades, statistics, earnings, history, metrics. */
 class DetailActivity : Activity() {
     private lateinit var root: View
     private lateinit var content: LinearLayout
     private lateinit var ticker: String
     private lateinit var market: String
-    private var shown: MarketData? = null
+    private lateinit var kit: Kit
     private lateinit var chart: ChartCard
+    private lateinit var history: HistoryCard
+    private lateinit var statistics: FrameLayout             // filled when the chart file arrives
+    private lateinit var earnings: FrameLayout
+    private var shown: MarketData? = null
+    private var asked = false
     private val onChange: () -> Unit = { render() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -32,21 +35,50 @@ class DetailActivity : Activity() {
         root = window.decorView.byId(R.id.root)
         root.padForSystemBars()
         content = root.byId(R.id.content)
-        chart = ChartCard(this, savedInstanceState?.getString("range"))
+        kit = Kit(this)
+        chart = ChartCard(kit, savedInstanceState?.getString("range"))
+        history = HistoryCard(kit, savedInstanceState?.getString("history"), savedInstanceState?.getBoolean("changes") ?: false)
+        statistics = FrameLayout(this)
+        earnings = FrameLayout(this)
         root.byId<View>(R.id.back).setOnClickListener { finish() }
         root.byId<View>(R.id.star).setOnClickListener { app.toggleWatch(ticker) }
     }
 
-    override fun onStart() { super.onStart(); app.listen(onChange); app.refresh(force = false); loadChart() }
+    override fun onStart() {
+        super.onStart()
+        asked = false
+        app.listen(onChange)
+        app.refresh(force = false)
+    }
     override fun onStop() { app.unlisten(onChange); super.onStop() }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString("range", chart.range?.name)
+        outState.putString("history", history.range.name)
+        outState.putBoolean("changes", history.changesOnly)
     }
 
-    private fun loadChart() = app.loadChart(market, ticker) { newChart, message, finished ->
-        if (!isDestroyed) chart.show(newChart, message, finished)
+    /** Asks the website for this stock's files, once each time the screen is opened. */
+    private fun loadSiteFiles(etf: Boolean) {
+        if (asked) return
+        asked = true
+        app.loadChart(market, ticker) { c, message, finished ->
+            if (!isDestroyed) {
+                chart.show(c, message, finished)
+                if (c != null) showDetails(c)
+            }
+        }
+        app.loadHistory(market, etf, ticker) { h, message, finished -> if (!isDestroyed) history.show(h, message, finished) }
+    }
+
+    private fun showDetails(c: PriceChart) {
+        val d = c.details
+        statistics.removeAllViews()
+        if (d.sections.isNotEmpty()) statistics.addView(statisticsCards(kit, d, c.currency))
+        earnings.removeAllViews()
+        d.earnings?.let { earnings.addView(earningsCard(kit, it, c.currency, Iso.today())) }
+        showJumps()
     }
 
     private fun render() {
@@ -55,94 +87,81 @@ class DetailActivity : Activity() {
         if (d === shown && content.childCount > 0) return     // only the button changed
         shown = d
         content.removeAllViews()
+        jumps.clear()
         val item = d?.find(ticker)
         if (d == null || item == null) {
-            content.addView(text(if (app.loaded) "$ticker is not in the latest ratings." else "Loading…", 15f, R.color.muted))
+            content.addView(kit.text(if (app.loaded) "$ticker is not in the latest ratings." else "Loading…", 15f, R.color.muted))
             return
         }
-        content.addView(text(item.ticker, 28f, R.color.ink, bold = true))
-        content.addView(text(item.name, 16f, R.color.ink))
+        content.addView(kit.text(item.ticker, 28f, R.color.ink, bold = true))
+        content.addView(kit.text(item.name, 16f, R.color.ink))
         val industry = d.text(RATINGS, ticker, "industry")
-        content.addView(text(listOf(item.group, industry).filter { it.isNotEmpty() }.joinToString(" · "), 13f, R.color.muted))
+        content.addView(kit.text(listOf(item.group, industry).filter { it.isNotEmpty() }.joinToString(" · "), 13f, R.color.muted))
 
-        content.addView(chart.view, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12) })
+        section("Price", chart.view)
+        section("Rating", ratingCard(d, item))
+        add(factorTiles(kit, item), 4)
+        section("Statistics", statistics, 0)
+        section("Earnings", earnings)
+        section("History", history.view)
+        section("Metrics", metricCards(d, item), 0)
+        content.addView(kit.text("Ratings as of ${Dates.day(d.meta.asOf)}. Prices, statistics and earnings can be newer. " +
+            "Educational model, not investment advice. App version $version.", 12f, R.color.muted).apply { setPadding(0, kit.dp(16), 0, 0) })
+        showJumps()
+        loadSiteFiles(item.etf)
+    }
 
-        val top = card()
-        val line = LinearLayout(this).apply { setGravity(Gravity.CENTER_VERTICAL) }
-        line.addView(text(Format.score(item.score), 34f, R.color.ink, bold = true))
-        line.addView(text(item.rating, 13f, R.color.ink, bold = true).apply {
-            setBackgroundResource(R.drawable.pill)
-            showPill(item.rating)
-            setTextColor(0xFFFFFFFF.toInt())
-            setPadding(dp(10), dp(4), dp(10), dp(4))
-        }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = dp(12) })
-        top.addView(line)
-        top.addView(text("Score from 1 to 5", 12f, R.color.muted))
+    private fun ratingCard(d: MarketData, item: Item): View = kit.card().apply {
+        val line = LinearLayout(this@DetailActivity).apply { setGravity(Gravity.CENTER_VERTICAL) }
+        line.addView(kit.text(Format.score(item.score), 34f, R.color.ink, bold = true))
+        line.addView(kit.pill(item.rating, 13f), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = kit.dp(12) })
+        addView(line)
+        addView(kit.text("Score from 1 to 5", 12f, R.color.muted))
         if (d.text(RATINGS, ticker, "capped") == "True")
-            top.addView(text("Held at Hold because of: ${d.text(RATINGS, ticker, "cap_reason")}", 13f, R.color.bad))
-        pair(top, "Price when rated", Format.price(item.price, item.currency))
-        pair(top, if (item.etf) "Fund size" else "Market value", Format.big(item.size, item.currency))
-        val next = d.text(RATINGS, ticker, "next_earnings")
-        if (next.isNotEmpty())
-            pair(top, "Next earnings", Dates.day(next) + if (d.text(RATINGS, ticker, "earn_date_est") == "True") " (estimated)" else "")
+            addView(kit.text("Held at Hold because of: ${d.text(RATINGS, ticker, "cap_reason")}", 13f, R.color.bad))
+        kit.pair(this, "Price when rated", Format.price(item.price, item.currency))
+        if (item.etf) kit.pair(this, "Fund size", Format.big(item.size, item.currency))
+    }
 
-        val metricFile = if (item.etf) "etf_metrics.csv" else "latest_metrics.csv"
+    /** The numbers behind each factor grade. */
+    private fun metricCards(d: MarketData, item: Item): View = kit.column().apply {
+        addView(kit.heading("Metrics").apply { setPadding(0, kit.dp(16), 0, 0) })
+        if (!item.etf) addView(kit.text("In brackets: percentile, 100 is best", 12f, R.color.muted))
+        val file = if (item.etf) "etf_metrics.csv" else "latest_metrics.csv"
         for ((key, label) in if (item.etf) Factors.etf else Factors.stock) {
-            val c = card()
-            val pct = item.factorPct[key] ?: Double.NaN
+            val metrics = if (item.etf) etfMetrics.getValue(key) else Cfg.factors.getValue(key).map { it.first }
+            if (metrics.isEmpty()) continue
+            val c = kit.card()
             val grade = item.grades[key] ?: "NA"
-            pair(c, label.first, if (grade == "NA") "Not graded" else grade, big = true, color = gradeColor(grade))
-            if (pct.isFinite()) {
-                c.addView(ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-                    max = 100
-                    progress = pct.roundToInt()
-                    progressTintList = ColorStateList.valueOf(gradeColor(grade))
-                }, LinearLayout.LayoutParams(MATCH_PARENT, dp(16)))
-                c.addView(text("Percentile ${pct.roundToInt()} of 100 among " + if (item.etf) "ETFs" else "peers", 12f, R.color.muted))
-            }
-            for (m in if (item.etf) etfMetrics.getValue(key) else Cfg.factors.getValue(key).map { it.first }) {
+            kit.pair(c, label.first, if (grade == "NA") "Not graded" else grade, big = true, valueColor = gradeColor(grade))
+            for (m in metrics) {
                 val p = if (item.etf) Double.NaN else d.number("latest_percentiles.csv", ticker, m)
-                val value = Format.metric(m, d.number(metricFile, ticker, m))
-                pair(c, Format.metrics[m]?.label ?: m, value + if (p.isFinite()) "  (${p.roundToInt()})" else "")
+                kit.pair(c, Format.metrics[m]?.label ?: m, Format.metric(m, d.number(file, ticker, m)) + if (p.isFinite()) "  (${p.roundToInt()})" else "")
             }
-            if (!item.etf) c.addView(text("In brackets: percentile, 100 is best", 12f, R.color.muted))
+            addView(c, kit.fill().apply { topMargin = kit.dp(12) })
         }
-        if (!item.etf) {
-            val c = card()
-            pair(c, "Volatility", d.text(RATINGS, ticker, "vol_regime").ifEmpty { Format.NONE }, big = true)
-            for (m in listOf("vol_1y", "max_dd_1y", "beta_1y"))
-                pair(c, Format.metrics.getValue(m).label, Format.metric(m, d.number(RATINGS, ticker, m)))
+    }
+
+    // ---- sections and the row of shortcuts to them ----
+    private val jumps = LinkedHashMap<String, View>()
+
+    private fun add(v: View, gap: Int = 12) = content.addView(v, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = kit.dp(gap) })
+    private fun section(name: String, v: View, gap: Int = 12) { add(v, gap); jumps[name] = v }
+
+    private fun showJumps() {
+        val bar = root.byId<LinearLayout>(R.id.jump)
+        bar.removeAllViews()
+        for ((name, v) in jumps) {
+            if (v is FrameLayout && v.childCount == 0) continue      // nothing to show, such as earnings of an ETF
+            bar.addView(kit.text(name, 14f, R.color.accent, bold = true).apply {
+                setGravity(Gravity.CENTER)
+                setPadding(kit.dp(10), 0, kit.dp(10), 0)
+                setOnClickListener { root.byId<ScrollView>(R.id.scroll).smoothScrollTo(0, v.top) }
+            }, LinearLayout.LayoutParams(WRAP_CONTENT, MATCH_PARENT))
         }
-        content.addView(text("Ratings as of ${Dates.day(d.meta.asOf)}. The chart can be newer. " +
-            "Educational model, not investment advice. App version $version.", 12f, R.color.muted).apply { setPadding(0, dp(16), 0, 0) })
     }
 
     private val version: String get() = packageManager.getPackageInfo(packageName, 0).versionName ?: ""
-
-    // ---- small view helpers ----
-    private fun dp(v: Int) = (v * resources.displayMetrics.density).roundToInt()
-
-    private fun text(s: String, size: Float, color: Int, bold: Boolean = false) = TextView(this).apply {
-        text = s
-        textSize = size
-        setTextColor(getColor(color))
-        if (bold) setTypeface(typeface, Typeface.BOLD)
-    }
-
-    private fun card() = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        setBackgroundResource(R.drawable.card)
-        setPadding(dp(14), dp(12), dp(14), dp(12))
-        content.addView(this, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12) })
-    }
-
-    private fun pair(parent: LinearLayout, label: String, value: String, big: Boolean = false, color: Int? = null) {
-        val row = LinearLayout(this).apply { setPadding(0, dp(4), 0, dp(4)) }
-        val size = if (big) 17f else 14f
-        row.addView(text(label, size, if (big) R.color.ink else R.color.muted, big), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        row.addView(text(value, size, R.color.ink, big).apply { if (color != null) setTextColor(color); setPadding(dp(8), 0, 0, 0) })
-        parent.addView(row, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-    }
 
     private companion object {
         const val RATINGS = "latest_ratings.csv"

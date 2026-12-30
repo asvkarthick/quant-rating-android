@@ -8,7 +8,7 @@ import java.util.Locale
 class PriceChartTest {
     private fun res(path: String) = javaClass.classLoader!!.getResourceAsStream("charts/$path")!!.use { String(it.readBytes()) }
 
-    /** URI-expected.txt was produced by running the website's own app.js on URI.js (synthetic demo data). */
+    /** URI-expected.txt was produced by running the website's own app.js on URI.js (demo prices, real earnings). */
     @Test fun matchesTheWebsite() {
         val c = PriceChart.parse(res("URI.js"))
         val lines = res("URI-expected.txt").trim().lines()
@@ -28,12 +28,12 @@ class PriceChartTest {
     @Test fun storeDownloadsOnceAndSurvivesErrors() {
         val dir = Files.createTempDirectory("charts").toFile()
         var body = res("URI.js"); var code = 200; val urls = ArrayList<String>()
-        val store = ChartStore(dir, "http://x", Http { url, etag ->
+        val store = SiteFiles(dir, "http://x", Http { url, etag ->
             urls.add(url)
             if (code != 200) HttpReply(code, null, ByteArray(0))
             else if (etag == "" + body.hashCode()) HttpReply(304, null, ByteArray(0))
             else HttpReply(200, "" + body.hashCode(), body.toByteArray())
-        })
+        }, PriceChart::parse)
         assertNull(store.saved("in", "M&M.NS"))
         assertNotNull(store.update("in", "M&M.NS"))
         assertEquals("http://x/in/M_M.NS.js", urls[0])

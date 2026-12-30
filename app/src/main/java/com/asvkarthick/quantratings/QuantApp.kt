@@ -32,13 +32,15 @@ class QuantApp : Application() {
     private val listeners = LinkedHashSet<() -> Unit>()
     private var lastCheck = 0L
     private lateinit var store: RatingsStore
-    private val chartWorker = Executors.newSingleThreadExecutor()    // a chart never waits for a ratings update
-    private lateinit var charts: ChartStore
+    private val siteWorker = Executors.newFixedThreadPool(2)        // stock files never wait for a ratings update
+    private lateinit var charts: SiteFiles<PriceChart>
+    private lateinit var histories: SiteFiles<RatingHistory>
 
     override fun onCreate() {
         super.onCreate()
         store = RatingsStore(File(filesDir, "ratings").apply { mkdirs() }, Config.BASE_URL)
-        charts = ChartStore(File(cacheDir, "charts"), Config.CHARTS_URL)
+        charts = SiteFiles(File(cacheDir, "charts"), Config.SITE_DATA_URL + "/charts", parse = PriceChart::parse)
+        histories = SiteFiles(File(cacheDir, "hist"), Config.SITE_DATA_URL + "/hist", parse = RatingHistory::parse)
         market = prefs().getString("market", "us") ?: "us"
         worker.execute {                                     // show the saved ratings first
             val saved = Config.MARKETS.mapNotNull(::loadSafely)
@@ -78,25 +80,33 @@ class QuantApp : Application() {
         }
     }
 
+    /** Prices, key statistics and earnings of one stock or ETF. */
+    fun loadChart(market: String, ticker: String, done: (PriceChart?, String?, Boolean) -> Unit) =
+        load(charts, market, ticker, "price data", done)
+
+    /** Rating history. ETFs have their own folder on the website, such as us_etf. */
+    fun loadHistory(market: String, etf: Boolean, ticker: String, done: (RatingHistory?, String?, Boolean) -> Unit) =
+        load(histories, if (etf) market + "_etf" else market, ticker, "rating history", done)
+
     /**
-     * Loads a stock's price chart: the saved copy at once, then a newer one if the website has it.
-     * done(chart, message, finished) runs on the main thread; a null chart means "nothing new".
+     * Shows the saved copy at once, then a newer one if the website has it.
+     * done(value, message, finished) runs on the main thread; a null value means "nothing new".
      */
-    fun loadChart(market: String, ticker: String, done: (PriceChart?, String?, Boolean) -> Unit) {
-        chartWorker.execute {
-            val saved = charts.saved(market, ticker)
+    private fun <T : Any> load(files: SiteFiles<T>, folder: String, ticker: String, what: String, done: (T?, String?, Boolean) -> Unit) {
+        siteWorker.execute {
+            val saved = files.saved(folder, ticker)
             if (saved != null) main.post { done(saved, null, false) }
-            var fresh: PriceChart? = null
+            var fresh: T? = null
             val message = try {
-                fresh = charts.update(market, ticker)
+                fresh = files.update(folder, ticker)
                 null
             } catch (e: Exception) {
-                Log.w("QuantRatings", "chart $market/$ticker failed", e)
+                Log.w("QuantRatings", "$what $folder/$ticker failed", e)
                 when {
-                    e is HttpError && e.code == 404 -> "The website has no price chart for $ticker yet."
-                    e is JSONException -> "The price chart file could not be read."
+                    e is HttpError && e.code == 404 -> "The website has no $what for $ticker yet."
+                    e is JSONException -> "The $what could not be read."
                     else -> explain(e)
-                } + if (saved != null) " Showing the saved chart." else ""
+                } + if (saved != null) " Showing the saved copy." else ""
             }
             main.post { done(fresh, message, true) }
         }

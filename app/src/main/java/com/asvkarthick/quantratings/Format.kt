@@ -1,7 +1,10 @@
 package com.asvkarthick.quantratings
 
+import java.math.BigDecimal
+import java.math.RoundingMode
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /** Turns raw values into text. No Android classes, so it is easy to test. */
 object Format {
@@ -24,6 +27,28 @@ object Format {
         v.isNaN() -> NONE
         v <= 0 || v.isInfinite() -> "negative"
         else -> String.format(Locale.US, "%.1fx", v)
+    }
+
+    /** Like JavaScript's toFixed(), so the app rounds exactly as the website does. */
+    fun fixed(v: Double, digits: Int): String = BigDecimal(v).setScale(digits, RoundingMode.HALF_UP).toPlainString()
+    private fun grouped(v: Double, digits: Int): String =
+        String.format(Locale.US, "%,.${digits}f", BigDecimal(v.toString()).setScale(digits, RoundingMode.HALF_UP))
+
+    fun symbol(currency: String) = if (currency == "INR") "₹" else "$"
+    /** EPS and similar small amounts: -$1.20 */
+    fun money(v: Double, currency: String) = if (!v.isFinite()) NONE else (if (v < 0) "-" else "") + symbol(currency) + grouped(abs(v), 2)
+    fun large(v: Double, currency: String): String {
+        if (!v.isFinite()) return NONE
+        val units = if (currency == "INR") listOf(1e12 to "T", 1e9 to "B", 1e7 to " Cr") else listOf(1e12 to "T", 1e9 to "B", 1e6 to "M")
+        val u = units.firstOrNull { abs(v) >= it.first } ?: return symbol(currency) + grouped(v, 0)
+        return symbol(currency) + grouped(v / u.first, 2) + u.second
+    }
+    fun dividend(v: Double, currency: String) = symbol(currency) + grouped(v, if (v < 1) 4 else 2)
+    /** A value that is already in percent: 2.3 -> +2.3% */
+    fun change(v: Double) = if (!v.isFinite()) NONE else (if (v > 0) "+" else "") + fixed(v, 1) + "%"
+    fun ordinal(v: Double): String {
+        val n = v.roundToInt()
+        return "$n" + if (n % 100 in 11..13) "th" else when (n % 10) { 1 -> "st"; 2 -> "nd"; 3 -> "rd"; else -> "th" }
     }
 
     enum class Kind { MULTIPLE, RATIO, PERCENT, SIGNED, NUMBER }

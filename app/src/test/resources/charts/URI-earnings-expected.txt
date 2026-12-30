@@ -1,0 +1,13 @@
+us/URI.js|28|Wed, Jan 27, 2027|after market close Estimated date|Beat 4 of 8 · missed 4 · avg surprise +2.3% · beat streak 3 · avg move after earnings ±9.8% (4.5× a normal day), up 6 of 8
+  n|Consensus EPS|$14.37 ($13.22 – $15.14)
+  n|Analysts|17
+  n|Year-ago EPS|$11.09 (+29.6% expected)
+  n|Revenue estimate|$4.83B (+14.7% YoY)
+  q|Sep '26|Oct 21 '26|AMC|$14.03|$15.55|+10.8% beat|+3.9%|2.0×
+  q|Jun '26|Jul 22 '26|AMC|$11.59|$12.76|+10.1% beat|+10.1%|4.9×
+  q|Mar '26|Apr 22 '26|AMC|$8.94|$9.71|+8.6% beat|+22.9%|7.9×
+  q|Dec '25|Jan 28 '26|AMC|$11.80|$11.09|-6.0% miss|-12.9%|6.9×
+  q|Sep '25|Oct 22 '25|AMC|$12.29|$11.70|-4.8% miss|-7.8%|4.7×
+  q|Jun '25|Jul 23 '25|AMC|$10.54|$10.47|-0.6% miss|+9.0%|5.4×
+  q|Mar '25|Apr 23 '25|AMC|$8.81|$8.86|+0.5% beat|+9.9%|3.3×
+  q|Dec '24|Jan 29 '25|AMC|$11.63|$11.59|-0.3% miss|+2.1%|0.9×

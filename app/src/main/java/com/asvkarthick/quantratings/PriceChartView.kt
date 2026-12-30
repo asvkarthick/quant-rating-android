@@ -8,10 +8,6 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
-import android.util.TypedValue
-import android.view.MotionEvent
-import android.view.View
-import android.view.ViewConfiguration
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -20,23 +16,17 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /** Draws a ChartSeries like the website: green above the dashed line, red below. Slide sideways to read a point. */
-class PriceChartView(context: Context) : View(context) {
+class PriceChartView(context: Context) : ScrubView(context) {
     var series: ChartSeries? = null
         set(value) { field = value; selected = -1; invalidate() }
 
-    /** Called with a point number while sliding, and with -1 when the finger is lifted. */
-    var onSelect: (Int) -> Unit = {}
-
-    private var selected = -1
+    override val pointCount: Int get() = series?.values?.size ?: 0
     private val up = context.getColor(R.color.up)
     private val down = context.getColor(R.color.down)
     private val muted = context.getColor(R.color.muted)
     private val line = context.getColor(R.color.line)
     private val card = context.getColor(R.color.card)
     private val tagInk = context.getColor(R.color.tag_ink)
-
-    private fun dp(v: Float) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, resources.displayMetrics)
-    private fun sp(v: Float) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, v, resources.displayMetrics)
 
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = sp(11f) }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -45,9 +35,6 @@ class PriceChartView(context: Context) : View(context) {
         strokeJoin = Paint.Join.ROUND
     }
     private val dash = DashPathEffect(floatArrayOf(dp(4f), dp(3f)), 0f)
-
-    private var plotLeft = 0f
-    private var plotRight = 1f
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
@@ -179,41 +166,7 @@ class PriceChartView(context: Context) : View(context) {
         }
     }
 
-    private var downX = 0f
-    private var downY = 0f
-    private var sliding = false
-    private val slop = ViewConfiguration.get(context).scaledTouchSlop
-
-    override fun onTouchEvent(event: MotionEvent): Boolean {
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> { downX = event.x; downY = event.y; sliding = false }
-            MotionEvent.ACTION_MOVE -> {
-                val dx = abs(event.x - downX)
-                if (!sliding && dx > slop && dx > abs(event.y - downY)) {
-                    sliding = true                           // sideways: keep the page from scrolling
-                    parent?.requestDisallowInterceptTouchEvent(true)
-                }
-                if (sliding) select(indexAt(event.x))
-            }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { sliding = false; select(-1) }
-        }
-        return true
-    }
-
-    private fun indexAt(px: Float): Int {
-        val n = series?.values?.size ?: return -1
-        return ((px - plotLeft) / (plotRight - plotLeft) * (n - 1)).roundToInt().coerceIn(0, n - 1)
-    }
-
-    private fun select(i: Int) {
-        if (i == selected) return
-        selected = i
-        invalidate()
-        onSelect(i)
-    }
-
     private fun number(v: Double) = String.format(Locale.US, "%,.2f", v)
-    private fun alpha(color: Int, a: Int) = (color and 0x00FFFFFF) or (a shl 24)
 
     private companion object { const val BASE_TAG = 0xFF3D4650.toInt() }
 }
